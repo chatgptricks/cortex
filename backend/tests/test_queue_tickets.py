@@ -283,6 +283,49 @@ def test_early_completion_compacts_following_jobs_with_buffer(monkeypatch, tmp_p
     assert starts == [600, 630, 670]
 
 
+def test_completing_and_closing_preserve_scheduled_placements(monkeypatch, tmp_path):
+    database = tmp_path / "completion-without-compaction.sqlite3"
+    _ticket_database(database)
+    connect = _isolate(monkeypatch, database)
+    monkeypatch.setattr(main, "utc_now", lambda: "2026-09-01T10:20:00+00:00")
+    with connect() as conn:
+        conn.executescript("""
+            ALTER TABLE queue_requests ADD COLUMN actual_started_at TEXT;
+            ALTER TABLE queue_requests ADD COLUMN completed_at TEXT;
+            ALTER TABLE queue_requests ADD COLUMN closed_at TEXT;
+            ALTER TABLE queue_requests ADD COLUMN final_permalink TEXT;
+            ALTER TABLE queue_requests ADD COLUMN final_permalinks TEXT;
+        """)
+        conn.executemany(
+            """INSERT INTO queue_requests
+               (id, production_points, status, designer_email, scheduled_date,
+                scheduled_start_minutes, actual_started_at)
+               VALUES (?, 3, ?, 'pd@example.com', ?, ?, ?)""",
+            [
+                (1, "in_progress", "2026-09-01", 600, "2026-09-01T10:00:00+00:00"),
+                (2, "scheduled", "2026-09-01", 640, None),
+                (3, "scheduled", "2026-09-02", 600, None),
+                (4, "scheduled", "2026-09-02", 640, None),
+            ],
+        )
+
+    completed = main.dashboard_queue_v2_complete(1, request=None)
+    closed = main.dashboard_queue_v2_close(1, request=None, final_permalink="https://www.instagram.com/p/completed/")
+
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, status, scheduled_date, scheduled_start_minutes FROM queue_requests ORDER BY id"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        (1, "closed", "2026-09-01", 600),
+        (2, "scheduled", "2026-09-01", 640),
+        (3, "scheduled", "2026-09-02", 600),
+        (4, "scheduled", "2026-09-02", 640),
+    ]
+    assert completed == {"ok": True, "reflowed": 0}
+    assert closed == {"ok": True}
+
+
 def test_pp_revision_and_cancellation_ticket_actions(monkeypatch, tmp_path):
     database = tmp_path / "request-tickets.sqlite3"
     _ticket_database(database)
