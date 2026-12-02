@@ -3614,6 +3614,10 @@ QUEUE_V2_POOL_DRAFT_DATE = "0000-00-00"
 QUEUE_V2_DEFAULT_MINUTES_PER_PP = 10
 QUEUE_V2_TRAINEE_MINUTES_PER_PP = 16
 QUEUE_V2_RETENTION_DAYS = 10
+# Gap filling after completion is opt-in because it can advance jobs across dates.
+QUEUE_V2_AUTO_COMPACT_ON_COMPLETION = (
+    os.getenv("QUEUE_V2_AUTO_COMPACT_ON_COMPLETION", "false").strip().lower() in {"1", "true", "yes"}
+)
 # Queue presence is intentionally short-lived. A browser sends a heartbeat
 # every 30 seconds; after two minutes without one, a user is treated as away.
 QUEUE_PRESENCE_OFFLINE_AFTER_SECONDS = 120
@@ -7913,9 +7917,9 @@ def dashboard_queue_v2_complete(request_id: int, request: Request) -> dict[str, 
     with connect() as conn:
         _queue_v2_lock_schedule(conn)
         conn.execute("UPDATE queue_requests SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ?", (now, now, request_id))
-        row["status"] = "completed"
-        row["completed_at"] = now
-        moved = _queue_v2_compact_after_completion(conn, str(row.get("designer_email") or ""), request_id, caller)
+        moved = 0
+        if QUEUE_V2_AUTO_COMPACT_ON_COMPLETION:
+            moved = _queue_v2_compact_after_completion(conn, str(row.get("designer_email") or ""), request_id, caller)
         _queue_v2_log(conn, request_id, caller, "completed")
         _queue_v2_publish(conn, "request_completed", caller, [request_id])
     return {"ok": True, "reflowed": moved}
