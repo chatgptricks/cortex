@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from app import mcp_oauth as oauth
 
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 OWNER = {"x-test-email": "ana@example.com", "x-test-uid": "ana-uid", "x-test-auth": "firebase"}
@@ -142,6 +143,10 @@ def test_discovery_and_complete_browser_flow_store_only_hashes(client):
     "https://evil.example/connector_platform_oauth_redirect", "https://user@chatgpt.com/connector_platform_oauth_redirect",
     CALLBACK + "?next=x", CALLBACK + "#fragment", CALLBACK + "/", "https://chatgpt.com/connector/oauth/a/b",
     "https://chatgpt.com:443/connector_platform_oauth_redirect", "https://[invalid/connector_platform_oauth_redirect",
+    "http://claude.ai/api/mcp/auth_callback", "https://claude.ai.example/api/mcp/auth_callback",
+    "https://claude.ai:443/api/mcp/auth_callback", "https://user@claude.ai/api/mcp/auth_callback",
+    CLAUDE_CALLBACK + "?query=1", CLAUDE_CALLBACK + "#fragment", CLAUDE_CALLBACK + "/",
+    "https://claude.ai/api/mcp/other",
 ])
 def test_registration_rejects_callback_variations(client, redirect):
     response = client.post("/oauth/register", json={"redirect_uris": [redirect]})
@@ -176,6 +181,32 @@ def test_registration_accepts_per_connection_chatgpt_callback_and_code_only_clie
     assert issued["access_token"]
     reversed_id = register(client, grant_types=["refresh_token", "authorization_code"])
     assert reversed_id
+
+
+def test_claude_uses_exact_registered_callback_with_consent_and_pkce(client):
+    client_id = register(client, client_name="Claude", redirect_uris=[CLAUDE_CALLBACK])
+    mismatched = client.get("/oauth/authorize", params={
+        "client_id": client_id, "redirect_uri": CALLBACK, "response_type": "code",
+    })
+    assert mismatched.status_code == 400
+    assert "location" not in mismatched.headers
+
+    transaction = authorize(client, client_id, redirect_uri=CLAUDE_CALLBACK)
+    approval = client.post(oauth.AUTHORIZATION_URL, headers=OWNER,
+                           json={"transaction": transaction, "approve": True})
+    assert approval.status_code == 200
+    callback, query_string = approval.json()["redirect_url"].split("?", 1)
+    assert callback == CLAUDE_CALLBACK
+    query = parse_qs(query_string)
+    assert query["state"] == ["test state & value"]
+    code = query["code"][0]
+    assert exchange(client, client_id, code, redirect_uri=CLAUDE_CALLBACK,
+                    code_verifier="x" * 64).status_code == 400
+    assert exchange(client, client_id, code).status_code == 400
+    result = exchange(client, client_id, code, redirect_uri=CLAUDE_CALLBACK)
+    assert result.status_code == 200, result.text
+    token = result.json()["access_token"]
+    assert oauth.authenticate_access_token(token, "/mcp", "POST")["oauth_scopes"] == [oauth.READ_SCOPE]
 
 
 def test_invalid_json_oversized_body_and_duplicate_form_parameters(client):
