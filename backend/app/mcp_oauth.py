@@ -188,6 +188,8 @@ def _rate(request: Request, action: str, limit: int, seconds: int = 60, client_i
 def _valid_redirect(value: Any) -> bool:
     if not isinstance(value, str) or len(value) > 1024:
         return False
+    if value == "https://claude.ai/api/mcp/auth_callback":
+        return True
     try:
         parsed = urlsplit(value)
         port = parsed.port
@@ -256,7 +258,7 @@ def _register(payload: dict[str, Any], request: Request) -> JSONResponse:
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
         raise OAuthError("invalid_client_metadata", "client_name must contain 1 to 80 printable characters.")
     if not isinstance(redirects, list) or not 1 <= len(redirects) <= 5 or any(not _valid_redirect(uri) for uri in redirects):
-        raise OAuthError("invalid_redirect_uri", "Use an exact supported HTTPS ChatGPT OAuth callback.")
+        raise OAuthError("invalid_redirect_uri", "Use an exact supported HTTPS ChatGPT or Claude OAuth callback.")
     grant_types = payload.get("grant_types", ["authorization_code", "refresh_token"])
     if payload.get("token_endpoint_auth_method", "none") != "none" or not isinstance(grant_types, list) or any(not isinstance(g, str) for g in grant_types) or "authorization_code" not in grant_types or not set(grant_types).issubset({"authorization_code", "refresh_token"}) or payload.get("response_types", ["code"]) != ["code"]:
         raise OAuthError("invalid_client_metadata", "This public client uses authorization_code, refresh_token, code responses and PKCE with auth none.")

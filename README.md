@@ -237,7 +237,7 @@ read-only codes hide those tools and reject direct mutation calls.
 Browser Origin requests and unexpected Host headers are rejected.
 Custom hostnames require `SENTIENT_MCP_ALLOWED_HOSTS`.
 
-## ChatGPT MCP OAuth
+## ChatGPT and Claude MCP OAuth
 
 Hosted MCP also supports OAuth authorization code with PKCE S256 and public
 dynamic client registration. Existing agent codes keep their current format,
@@ -247,7 +247,8 @@ permissions, expiry and management API. OAuth discovery is public at
 exchange and revocation are served by `/oauth/register`, `/oauth/authorize`,
 `/oauth/token` and `/oauth/revoke`.
 
-Only registered HTTPS ChatGPT callbacks are accepted. Authorization redirects
+Registration supports the existing HTTPS ChatGPT callbacks and Claude’s exact
+callback, `https://claude.ai/api/mcp/auth_callback`. Authorization redirects
 to SentientDash `/oauth.html`, where the owner signs in with Firebase and
 explicitly approves or declines the requested permissions. Browser APIs are
 `GET/POST /api/dashboard/me/oauth/authorization`,
